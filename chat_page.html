@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<style>
+  /* 👇 新增：定义文字颜色的 CSS 变量 */
+  :root { 
+    --line: #5970d4; 
+    --muted: #66d6c3; 
+    --accent: #96afc7; 
+    --sidebar-bg: #f7f7f9;
+    --user-text-color: #cf9999; /* 默认用户字色 */
+    --bot-text-color: #1a1a1a;  /* 默认AI字色 */
+  }
+  * { box-sizing: border-box; }
+  
+  body {
+    margin: 0; padding: 0; height: 100vh; display: flex; overflow: hidden;
+    font: 15px/1.65 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #1a1a1a; background: #fff;
+  }
+
+  /* 左侧边栏 */
+  .sidebar {
+    width: 220px;
+    background-color: var(--sidebar-bg);
+    border-right: 1px solid #e5e5e5;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 10px;
+    flex-shrink: 0;
+    z-index: 10;
+  }
+  
+  .new-chat-btn {
+    padding: 10px 15px; margin-bottom: 15px; border-radius: 8px;
+    cursor: pointer; color: #1a1a1a; font-weight: 600;
+    background-color: #e5e7eb; border: 1px solid #d1d5db;
+    text-align: center; transition: all 0.2s;
+  }
+  .new-chat-btn:hover { background-color: #d1d5db; }
+
+  .history-title { font-size: 12px; color: #888; padding: 0 15px; margin-bottom: 8px; font-weight: 600; }
+  .history-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  
+  .history-item {
+    position: relative; padding: 10px 30px 10px 15px; border-radius: 8px;
+    cursor: pointer; font-size: 13px; color: #555; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; transition: background 0.2s;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .history-item:hover, .history-item.active { background-color: #e5e7eb; color: #1a1a1a; font-weight: 500; }
+  
+  .delete-btn {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    color: #999; font-size: 14px; font-weight: bold; cursor: pointer;
+    display: none; padding: 2px 6px; border-radius: 4px; transition: all 0.2s;
+  }
+  .delete-btn:hover { background-color: #ef4444; color: white; }
+  .history-item:hover .delete-btn { display: block; }
+
+  /* 设置面板 */
+  .settings-panel { margin-top: auto; border-top: 1px solid #e5e5e5; padding-top: 15px; overflow-y: auto; max-height: 50vh; }
+  .setting-item { padding: 10px 15px; display: flex; flex-direction: column; gap: 8px; }
+  .setting-item label { font-size: 13px; color: #555; font-weight: 500; display: flex; justify-content: space-between; align-items: center;}
+  
+  /* 颜色选择器样式 */
+  input[type="color"] {
+    -webkit-appearance: none; border: none; width: 24px; height: 24px;
+    padding: 0; background: none; cursor: pointer; border-radius: 4px;
+  }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch { border: 1px solid #ccc; border-radius: 4px; }
+
+  input[type="range"] { -webkit-appearance: none; width: 100%; height: 6px; background: #d1d5db; border-radius: 3px; outline: none; cursor: pointer; }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--line); cursor: pointer; }
+
+  .setting-item input[type="text"] { width: 100%; padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 12px; outline: none; }
+  .setting-item input[type="text"]:focus { border-color: var(--line); }
+  
+  .copy-btn {
+    background-color: #fff; color: var(--line); border: 1px solid var(--line);
+    padding: 6px; border-radius: 6px; cursor: pointer; font-size: 12px;
+    margin-top: 5px; transition: 0.2s;
+  }
+  .copy-btn:hover { background-color: var(--line); color: #fff; }
+
+  /* 右侧主内容区 */
+  .main-content { flex: 1; display: flex; flex-direction: column; padding: 24px; height: 100vh; }
+  .header-title { font-size: 24px; font-weight: 700; margin: 0 0 20px 0; color: #1a1a1a; }
+
+  #log-container {
+    position: relative; border: 1px solid var(--line); border-radius: 12px; 
+    flex: 1; margin-bottom: 16px; overflow: hidden; background-color: #f0f0f0; 
+  }
+
+  .bg-image {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    object-fit: cover; z-index: 1; opacity: 0.85; pointer-events: none; 
+    transition: opacity 0.1s ease; 
+  }
+
+  #log { position: relative; z-index: 2; width: 100%; height: 100%; padding: 20px; overflow-y: auto; }
+
+  /* 👇 修改消息文字颜色 */
+  .msg { margin-bottom: 14px; }
+  .role { font-size: 12px; color: #888; margin-bottom: 4px; font-weight: 500; }
+  
+  .user .body { 
+    color: var(--user-text-color); 
+    font-weight: 600; /* 用户字加粗一点 */
+    /* 加个文字阴影，保证任何背景下都能看清 */
+    text-shadow: 0 0 2px rgba(255,255,255,0.8), 0 0 4px rgba(255,255,255,0.5);
+  }
+  
+  .bot .body { 
+    white-space: pre-wrap; 
+    color: var(--bot-text-color);
+    text-shadow: 0 0 2px rgba(255,255,255,0.8), 0 0 4px rgba(255,255,255,0.5);
+  }
+  
+  .cursor::after { content: "▌"; color: var(--line); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  form { display: flex; gap: 10px; align-items: center; background: #fff; padding: 10px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+  select { padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; outline: none; background: #f9f9f9; min-width: 140px; }
+  input#q { flex: 1; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; font: inherit; outline: none; }
+  button[type="submit"] { padding: 12px 20px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 8px; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--accent); padding: 12px 20px; border-radius: 8px; border: 1px solid var(--accent); cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+</style>
+</head>
+<body>
+  
+  <aside class="sidebar">
+    <div class="new-chat-btn" id="newChatBtn">＋ 新的对话</div>
+    <div class="history-title">历史记录</div>
+    <div class="history-list" id="historyList"></div>
+    
+    <div class="settings-panel">
+      <div class="sidebar-item" style="cursor: default; padding: 5px 15px;">⚙️ 设置</div>
+      
+      <!-- 👇 新增：文字颜色设置 -->
+      <div class="setting-item">
+        <label>用户文字颜色 <input type="color" id="userColorPicker" value="#cf9999"></label>
+        <label>AI 文字颜色 <input type="color" id="botColorPicker" value="#1a1a1a"></label>
+      </div>
+
+      <div class="setting-item">
+        <label>背景图透明度</label>
+        <input type="range" id="opacitySlider" min="0" max="100" value="85">
+      </div>
+      <div class="setting-item">
+        <label>背景图片链接</label>
+        <input type="text" id="bgUrlInput" placeholder="粘贴链接后按回车">
+        <button class="copy-btn" id="copyCodeBtn">复制代码应用到 HTML</button>
+      </div>
+    </div>
+  </aside>
+<!-- 👇 语音合成浮窗 -->
+<div id="ttsModal" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); z-index: 1000; width: 400px;">
+  <h3 style="margin-top: 0;">🔊 文字转语音生成器</h3>
+  
+  <div style="margin-bottom: 10px;">
+    <label style="font-size: 13px; color: #555;">选择声音模型：</label>
+    <select id="ttsVoiceSelect" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ccc; margin-top: 4px;">
+      <option value="zh-CN-XiaoxiaoNeural">晓晓 (女声 - 温暖亲切)</option>
+      <option value="zh-CN-YunxiNeural">云希 (男声 - 阳光活泼)</option>
+      <option value="zh-CN-YunyangNeural">云扬 (男声 - 专业播报)</option>
+      <option value="zh-CN-XiaoyiNeural">晓伊 (女声 - 可爱萝莉)</option>
+      <option value="zh-CN-liaoning-XiaobeiNeural">东北话 (女声)</option>
+      <option value="zh-CN-shaanxi-XiaoniNeural">陕西话 (女声)</option>
+    </select>
+  </div>
+
+  <div style="margin-bottom: 10px;">
+    <label style="font-size: 13px; color: #555;">输入要转换的文字：</label>
+    <textarea id="ttsText" rows="4" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ccc; margin-top: 4px; font-family: inherit; resize: none;"></textarea>
+  </div>
+
+  <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+    <button id="btnGenerateTTS" style="flex: 1; padding: 10px; background: var(--line); color: #fff; border: none; border-radius: 6px; cursor: pointer;">生成音频</button>
+    <button id="btnCloseTTS" style="padding: 10px; background: #eee; color: #333; border: none; border-radius: 6px; cursor: pointer;">关闭</button>
+  </div>
+
+  <div id="ttsAudioContainer" style="display: none; margin-top: 15px; border-top: 1px solid #eee; padding-top: 15px;">
+    <audio id="ttsAudioPlayer" controls style="width: 100%;"></audio>
+    <a id="ttsDownloadLink" download="audio.mp3" style="display: block; text-align: center; margin-top: 8px; font-size: 12px; color: var(--line); text-decoration: none;">⬇️ 下载音频</a>
+  </div>
+</div>
+
+<!-- 按钮：放在你的左侧边栏或设置里 -->
+<!-- 找到 <div class="sidebar-item">📂 历史记录</div>，在它下面加一行 -->
+<div class="sidebar-item" id="openTTSBtn">🎙️ 语音生成</div>
+  <main class="main-content">
+    <h1 class="header-title">GUO 的智能助手</h1>
+    <div id="log-container">
+      <img class="bg-image" id="bgImage" src="https://a-ho-img.dtstatic.com/uploads/blog_hw/202611/04/ZOS9ZjnltmOvJjj.jpg" alt="背景">
+      <div id="log"></div>
+    </div>
+
+    <form id="form">
+      <select id="modelSelect">
+        <option value="deepseek-flash">DeepSeek Flash</option>
+        <option value="deepseek-chat">DeepSeek Chat</option>
+      </select>
+      <input type="text" id="q" placeholder="请输入你的问题" autocomplete="on">
+      <button id="send" type="submit">发送</button>
+      <button id="stop" class="ghost" type="button" disabled>停止</button>
+    </form>
+  </main>
+
+<script>
+const log = document.getElementById('log')
+const form = document.getElementById('form')
+const input = document.getElementById('q')
+const sendBtn = document.getElementById('send')
+const stopBtn = document.getElementById('stop')
+const modelSelect = document.getElementById('modelSelect') 
+const opacitySlider = document.getElementById('opacitySlider')
+const bgImage = document.getElementById('bgImage')
+const bgUrlInput = document.getElementById('bgUrlInput')
+const newChatBtn = document.getElementById('newChatBtn')
+const historyList = document.getElementById('historyList')
+const copyCodeBtn = document.getElementById('copyCodeBtn')
+
+// 👇 新增 DOM
+const userColorPicker = document.getElementById('userColorPicker')
+const botColorPicker = document.getElementById('botColorPicker')
+
+let history = []          
+let controller = null
+let currentSessionId = null 
+
+// ========== 1. 初始化设置读取 ==========
+
+// 背景图与透明度
+const savedBgUrl = localStorage.getItem('guo_bg_url');
+const savedBgOpacity = localStorage.getItem('guo_bg_opacity');
+if (savedBgUrl) { bgImage.src = savedBgUrl; bgUrlInput.value = savedBgUrl; }
+if (savedBgOpacity) { opacitySlider.value = savedBgOpacity; bgImage.style.opacity = savedBgOpacity / 100; }
+
+// 👇 文字颜色读取
+const savedUserColor = localStorage.getItem('guo_user_color') || '#cf9999';
+const savedBotColor = localStorage.getItem('guo_bot_color') || '#1a1a1a';
+userColorPicker.value = savedUserColor;
+botColorPicker.value = savedBotColor;
+document.documentElement.style.setProperty('--user-text-color', savedUserColor);
+document.documentElement.style.setProperty('--bot-text-color', savedBotColor);
+
+// ========== 2. 监听设置变化 ==========
+
+opacitySlider.addEventListener('input', (e) => { 
+  const val = e.target.value;
+  bgImage.style.opacity = val / 100; 
+  localStorage.setItem('guo_bg_opacity', val); 
+})
+
+bgUrlInput.addEventListener('change', (e) => { 
+  const url = e.target.value.trim();
+  if(url) { bgImage.src = url; localStorage.setItem('guo_bg_url', url); }
+})
+bgUrlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); })
+
+// 👇 文字颜色监听事件
+userColorPicker.addEventListener('input', (e) => {
+  const color = e.target.value;
+  document.documentElement.style.setProperty('--user-text-color', color);
+  localStorage.setItem('guo_user_color', color);
+})
+botColorPicker.addEventListener('input', (e) => {
+  const color = e.target.value;
+  document.documentElement.style.setProperty('--bot-text-color', color);
+  localStorage.setItem('guo_bot_color', color);
+})
+
+// ========== 3. 一键复制代码 ==========
+copyCodeBtn.onclick = () => {
+  const currentUrl = bgImage.src;
+  const currentOpacity = bgImage.style.opacity || 0.85;
+  const uColor = userColorPicker.value;
+  const bColor = botColorPicker.value;
+  
+  const codeToCopy = `<!-- 替换 HTML 的图片标签 -->
+<img class="bg-image" id="bgImage" src="${currentUrl}" alt="背景" style="opacity: ${currentOpacity};">
+
+<!-- 替换 CSS 的 :root 变量 -->
+:root {
+  --user-text-color: ${uColor};
+  --bot-text-color: ${bColor};
+}
+`;
+
+  navigator.clipboard.writeText(codeToCopy).then(() => {
+    alert('代码已复制！请粘贴到你本地文件的对应位置。');
+  }).catch(err => {
+    alert('复制失败，请手动复制。');
+  });
+};
+
+// ========== 4. 历史记录与对话核心逻辑（保持不变） ==========
+
+function getAllSessions() {
+  return JSON.parse(localStorage.getItem('guo_chat_sessions') || '{}')
+}
+
+function renderHistoryList() {
+  const sessions = getAllSessions()
+  historyList.innerHTML = ''
+  const sortedSessions = Object.values(sessions).sort((a, b) => Number(b.id) - Number(a.id))
+  
+  sortedSessions.forEach(session => {
+    const item = document.createElement('div')
+    item.className = 'history-item'
+    if (session.id === currentSessionId) item.classList.add('active')
+    
+    const titleSpan = document.createElement('span')
+    titleSpan.textContent = session.title || '新的对话'
+    titleSpan.style.overflow = 'hidden'; titleSpan.style.textOverflow = 'ellipsis'
+    
+    const deleteBtn = document.createElement('span')
+    deleteBtn.className = 'delete-btn'; deleteBtn.innerHTML = '✕'
+    
+    deleteBtn.onclick = (e) => {
+      e.stopPropagation();
+      if (confirm(`确定要删除对话“${session.title}”吗？`)) {
+        const currentSessions = getAllSessions()
+        delete currentSessions[session.id]
+        localStorage.setItem('guo_chat_sessions', JSON.stringify(currentSessions))
+        if (session.id === currentSessionId) newChatBtn.click();
+        else renderHistoryList();
+      }
+    }
+    
+    item.appendChild(titleSpan); item.appendChild(deleteBtn)
+    item.onclick = () => {
+      currentSessionId = session.id
+      history = session.messages.slice(-8)
+      log.innerHTML = ''
+      session.messages.forEach(msg => addMessage(msg.role, msg.content, false))
+      log.scrollTop = log.scrollHeight
+      renderHistoryList()
+    }
+    historyList.appendChild(item)
+  })
+}
+
+newChatBtn.onclick = () => {
+  if (controller) controller.abort() 
+  currentSessionId = null; history = []; log.innerHTML = ''; input.value = ''
+  renderHistoryList() 
+}
+
+function addMessage(role, text, isScroll = true) {
+  const wrap = document.createElement('div')
+  wrap.className = 'msg ' + (role === 'user' ? 'user' : 'bot')
+  const label = document.createElement('div')
+  label.className = 'role'; label.textContent = role === 'user' ? '你' : '助手'
+  const body = document.createElement('div')
+  body.className = 'body'; body.textContent = text
+  wrap.append(label, body); log.append(wrap)
+  if (isScroll) log.scrollTop = log.scrollHeight
+  return body
+}
+
+async function streamChat(question) {
+  controller = new AbortController()
+  sendBtn.disabled = true; stopBtn.disabled = false
+
+  const bodyEl = addMessage('assistant', '')
+  bodyEl.classList.add('cursor')
+  let answer = ''
+  const currentModel = modelSelect.value;
+
+  if (!currentSessionId) currentSessionId = Date.now().toString()
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, history, model: currentModel }),
+      signal: controller.signal,
+    })
+    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status)
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })   
+
+      let idx
+      while ((idx = buf.indexOf('\n\n')) >= 0) {        
+        const frame = buf.slice(0, idx); buf = buf.slice(idx + 2)
+        const data = frame.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n')
+        if (!data || data === '[DONE]') continue
+        // 👇 修改后的代码：
+const parsed = JSON.parse(data);
+
+// 1. 如果是工具调用信号
+if (parsed.tool_call) {
+    // 在界面上显示正在调用工具
+    bodyEl.textContent = "🛠️ 正在调用工具处理..."
+    continue; // 跳过，等待真正的回答
+}
+
+// 2. 如果是普通文字
+if (parsed.d) {
+    // 如果之前有工具调用的提示，清空它
+    if (bodyEl.textContent.includes("正在调用工具")) {
+        bodyEl.textContent = ""
+        answer = "" // 重置 answer
+    }
+    answer += parsed.d;
+    bodyEl.textContent = answer;
+    log.scrollTop = log.scrollHeight;
+}
+        log.scrollTop = log.scrollHeight
+      }
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') bodyEl.textContent = answer + '\n（已停止）';
+    else bodyEl.textContent = '请求失败：' + err.message;
+  } finally {
+    bodyEl.classList.remove('cursor')
+    history.push({ role: 'user', content: question }); history.push({ role: 'assistant', content: answer })
+    if (history.length > 8) history.splice(0, history.length - 8)  
+
+    const sessions = getAllSessions()
+    if (!sessions[currentSessionId]) {
+      sessions[currentSessionId] = { id: currentSessionId, title: question.substring(0, 15), messages: [] }
+    }
+    sessions[currentSessionId].messages.push({ role: 'user', content: question }); sessions[currentSessionId].messages.push({ role: 'assistant', content: answer })
+    localStorage.setItem('guo_chat_sessions', JSON.stringify(sessions))
+    renderHistoryList() 
+
+    controller = null; sendBtn.disabled = false; stopBtn.disabled = true
+  }
+}
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault()
+  const question = input.value.trim()
+  if (!question || controller) return
+  input.value = ''
+  addMessage('user', question)
+  streamChat(question)
+})
+
+stopBtn.addEventListener('click', () => { if (controller) controller.abort() })
+renderHistoryList()
+
+// ================= 语音合成 (TTS) 逻辑 =================
+const ttsModal = document.getElementById('ttsModal');
+const openTTSBtn = document.getElementById('openTTSBtn');
+const btnCloseTTS = document.getElementById('btnCloseTTS');
+const btnGenerateTTS = document.getElementById('btnGenerateTTS');
+const ttsText = document.getElementById('ttsText');
+const ttsVoiceSelect = document.getElementById('ttsVoiceSelect');
+const ttsAudioContainer = document.getElementById('ttsAudioContainer');
+const ttsAudioPlayer = document.getElementById('ttsAudioPlayer');
+const ttsDownloadLink = document.getElementById('ttsDownloadLink');
+
+// 打开/关闭面板
+openTTSBtn.onclick = () => { 
+    ttsModal.style.display = 'block'; 
+    // 如果此时有选中的聊天文本，可以自动填入
+    const selectedText = window.getSelection().toString();
+    if(selectedText) ttsText.value = selectedText;
+};
+btnCloseTTS.onclick = () => { ttsModal.style.display = 'none'; };
+
+// 点击生成按钮
+btnGenerateTTS.onclick = async () => {
+    const text = ttsText.value.trim();
+    const voice = ttsVoiceSelect.value;
+    if (!text) {
+        alert("请输入要转换的文字！");
+        return;
+    }
+
+    btnGenerateTTS.disabled = true;
+    btnGenerateTTS.textContent = "生成中...";
+    ttsAudioContainer.style.display = 'none';
+
+    try {
+        const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text, voice: voice })
+        });
+
+        if (!res.ok) throw new Error("后端生成失败");
+        
+        // 接收音频 Blob 数据
+        const blob = await res.blob();
+        const audioUrl = URL.createObjectURL(blob);
+        
+        ttsAudioPlayer.src = audioUrl;
+        ttsAudioContainer.style.display = 'block';
+        
+        // 自动播放
+        ttsAudioPlayer.play();
+        
+        // 设置下载链接
+        ttsDownloadLink.href = audioUrl;
+        
+    } catch (err) {
+        alert("生成失败：" + err.message);
+    } finally {
+        btnGenerateTTS.disabled = false;
+        btnGenerateTTS.textContent = "生成音频";
+    }
+};
+</script>
+</body>
+</html>
